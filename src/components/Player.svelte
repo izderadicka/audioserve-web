@@ -139,14 +139,17 @@
   const silentAudioUrl = createSilentAudioUrl();
   let keepAlive: HTMLAudioElement;
   let keepAliveActive = false;
+  // set when keep-alive playback was rejected, to avoid retry loop; reset on next track
+  let keepAliveFailed = false;
   let keepAliveTimer: number;
 
   function startKeepAlive() {
-    if (keepAliveActive || !keepAlive) return;
+    if (keepAliveActive || keepAliveFailed || !keepAlive) return;
     keepAliveActive = true;
     console.debug("Starting silent keep-alive audio");
     keepAlive.play().catch((e) => {
       console.warn("Cannot start keep-alive audio", e);
+      keepAliveFailed = true;
       keepAliveActive = false;
     });
     window.clearTimeout(keepAliveTimer);
@@ -269,6 +272,7 @@
       wantPlay &&
       !paused &&
       !keepAliveActive &&
+      !keepAliveFailed &&
       isFinite(expectedDuration) &&
       expectedDuration > 0 &&
       (expectedDuration - currentTime) / (player?.playbackRate || 1) <
@@ -377,6 +381,7 @@
 
   async function startPlay(item: PlayItem): Promise<void> {
     if (item && player) {
+      keepAliveFailed = false;
       let source;
       if (item.cached) {
         const cachedItem = await cache?.getCachedUrl(item.url);
