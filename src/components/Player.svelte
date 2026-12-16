@@ -48,6 +48,7 @@
   import { Throttler } from "../util/events";
   import { getLocationPath, saveConfig } from "../util/browser";
   import { calculateAutorewind } from "../util/play";
+  import { createSilentAudioUrl } from "../util/audio";
   import { SMALL_SCREEN_WIDTH_LIMIT } from "../types/constants";
   import TimerControl from "./TimerControl.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -128,11 +129,56 @@
   $: formattedFolderTime = formatTime(folderTime);
 
   let paused: boolean;
+
+  // Silent audio played during transition between tracks.
+  // Recent Android/Chrome stops media foreground service, when there is gap in playback
+  // (between tracks) and then cannot start it again from background, so audio gets muted
+  // until page is brought to front. Keeping silent audio playing over the gap prevents this.
+  const KEEP_ALIVE_LEAD_TIME = 2; // seconds of real time before end of track
+  const KEEP_ALIVE_MAX_DURATION = 60_000; // ms, safety limit
+  const silentAudioUrl = createSilentAudioUrl();
+  let keepAlive: HTMLAudioElement;
+  let keepAliveActive = false;
+  // set when keep-alive playback was rejected, to avoid retry loop; reset on next track
+  let keepAliveFailed = false;
+  let keepAliveTimer: number;
+
+  function startKeepAlive() {
+    if (keepAliveActive || keepAliveFailed || !keepAlive) return;
+    keepAliveActive = true;
+    console.debug("Starting silent keep-alive audio");
+    keepAlive.play().catch((e) => {
+      console.warn("Cannot start keep-alive audio", e);
+      keepAliveFailed = true;
+      keepAliveActive = false;
+    });
+    window.clearTimeout(keepAliveTimer);
+    keepAliveTimer = window.setTimeout(stopKeepAlive, KEEP_ALIVE_MAX_DURATION);
+  }
+
+  function stopKeepAlive() {
+    window.clearTimeout(keepAliveTimer);
+    if (!keepAliveActive) return;
+    keepAliveActive = false;
+    console.debug("Stopping silent keep-alive audio");
+    keepAlive?.pause();
+  }
+
+  function hasNextFile() {
+    return $playItem && $playList && $playItem.position + 1 < $playList.files.length;
+  }
+
   $: {
-    const state = paused == null ? "none" : paused ? "paused" : "playing";
+    const state =
+      paused == null
+        ? "none"
+        : paused && !keepAliveActive
+          ? "paused"
+          : "playing";
     if (navigator.mediaSession) navigator.mediaSession.playbackState = state;
   }
   export const pause = () => {
+    stopKeepAlive();
     paused = true;
   };
   let preparingPlayback = false;
@@ -148,6 +194,10 @@
     autorewind();
   }
 
+  function onPlaying() {
+    stopKeepAlive();
+  }
+
   function onPlayPaused() {
     localStorage.setItem(StorageKeys.LAST_PAUSE, Date.now().toString());
   }
@@ -160,6 +210,7 @@
 
     player.addEventListener("play", onPlayStarted);
     player.addEventListener("pause", onPlayPaused);
+    player.addEventListener("playing", onPlaying);
     player.addEventListener("progress", updateBuffered);
   }
 
@@ -217,6 +268,19 @@
     }
     updateMediaSessionState();
     lastPositionThrottler.throttle(currentTime);
+    if (
+      wantPlay &&
+      !paused &&
+      !keepAliveActive &&
+      !keepAliveFailed &&
+      isFinite(expectedDuration) &&
+      expectedDuration > 0 &&
+      (expectedDuration - currentTime) / (player?.playbackRate || 1) <
+        KEEP_ALIVE_LEAD_TIME &&
+      hasNextFile()
+    ) {
+      startKeepAlive();
+    }
   }
 
   function prepareSeekUrl(url: string, time: number) {
@@ -317,6 +381,7 @@
 
   async function startPlay(item: PlayItem): Promise<void> {
     if (item && player) {
+      keepAliveFailed = false;
       let source;
       if (item.cached) {
         const cachedItem = await cache?.getCachedUrl(item.url);
@@ -598,6 +663,7 @@
     } else {
       reportPosition(true);
       wantPlay = false;
+      stopKeepAlive();
       player.pause();
       preparingPlayback = false;
       window.clearTimeout(cacheAheadTimer);
@@ -703,6 +769,10 @@
     }
     if (wantPlay) {
       const nextPosition = $playItem.position + 1;
+      if (hasNextFile()) {
+        // keep audio session alive until next track starts playing
+        startKeepAlive();
+      }
       playPosition(nextPosition);
       // This is a hack to stabilize transitions on Chromium, where finished is fired twice sometimes
       if ($config.cacheAheadDelay > 0) {
@@ -853,6 +923,9 @@
     player?.removeEventListener("progress", updateBuffered);
     player?.removeEventListener("play", onPlayStarted);
     player?.removeEventListener("pause", onPlayPaused);
+    player?.removeEventListener("playing", onPlaying);
+    stopKeepAlive();
+    URL.revokeObjectURL(silentAudioUrl);
   });
 
   let navigationDialog: PlayerNavigationDialog;
@@ -1043,6 +1116,13 @@
         bind:this={player}
         on:error={playerError}
         on:ended={tryNextFile}
+      />
+      <audio
+        preload="auto"
+        loop
+        src={silentAudioUrl}
+        bind:this={keepAlive}
+        aria-hidden="true"
       />
       <div class="play-time" aria-label="Current time in file">
         {formattedCurrentTime}
