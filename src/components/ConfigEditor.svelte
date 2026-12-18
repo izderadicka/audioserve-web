@@ -251,6 +251,21 @@
       more stable listening in case of unreliable network connection.
     </p>
 
+    <label for="track-keep-alive">
+      <input
+        id="track-keep-alive"
+        aria-describedby="track-keep-alive-desc"
+        type="checkbox"
+        bind:checked={currentConfig.enableTrackTransitionKeepAlive}
+      />
+      Keep audio alive between tracks
+    </label>
+    <p class="no-input" id="track-keep-alive-desc">
+      Plays short silence during change to next track, so that playback in
+      background does not stop at the beginning of next track. Needed for
+      Chrome on Android, where it is enabled by default.
+    </p>
+
     <label for="api-cache-age">API Cache Age (secs)</label>
     <input
       id="api-cache-age"

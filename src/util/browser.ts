@@ -5,6 +5,22 @@ export function saveConfig(config: AppConfig) {
   localStorage.setItem(StorageKeys.PREFERENCES, JSON.stringify(config));
 }
 
+/**
+ * True for Chromium based browsers (Chrome, Edge, Samsung Internet ...) on Android.
+ */
+export function isAndroidChromium(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const uaData = (navigator as any).userAgentData;
+  if (uaData?.platform) {
+    return (
+      uaData.platform === "Android" &&
+      (uaData.brands || []).some((b: { brand: string }) => b.brand === "Chromium")
+    );
+  }
+  const ua = navigator.userAgent || "";
+  return /Android/i.test(ua) && /Chrome\//.test(ua) && !/Firefox\//.test(ua);
+}
+
 export function otherTheme() {
   const currentTheme = localStorage.getItem(StorageKeys.THEME) || "light";
   return currentTheme === "light" ? "dark" : "light";
