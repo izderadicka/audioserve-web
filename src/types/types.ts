@@ -44,6 +44,7 @@ export interface AppConfig {
   expandedPlayerTray: boolean;
   enableSlideInBrowser: boolean;
   enableEagerSwitchToCached: boolean;
+  enableTrackTransitionKeepAlive: boolean;
   apiCacheAge: number;
 }
 

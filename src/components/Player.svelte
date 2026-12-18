@@ -144,7 +144,13 @@
   let keepAliveTimer: number;
 
   function startKeepAlive() {
-    if (keepAliveActive || keepAliveFailed || !keepAlive) return;
+    if (
+      !$config.enableTrackTransitionKeepAlive ||
+      keepAliveActive ||
+      keepAliveFailed ||
+      !keepAlive
+    )
+      return;
     keepAliveActive = true;
     console.debug("Starting silent keep-alive audio");
     keepAlive.play().catch((e) => {

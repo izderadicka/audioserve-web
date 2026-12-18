@@ -1,4 +1,5 @@
 import type { AppConfig } from "./types/types";
+import { isAndroidChromium } from "./util/browser";
 
 export const defaultConfig: AppConfig = {
   maxParallelDownload: 1,
@@ -20,5 +21,7 @@ export const defaultConfig: AppConfig = {
   enableSlideInBrowser: false,
   enableEagerSwitchToCached: false,
   apiCacheAge: -1,
-  enableCheckLatestPosition: true
+  enableCheckLatestPosition: true,
+  // workaround for Android Chrome stopping audio at track change in background
+  enableTrackTransitionKeepAlive: isAndroidChromium(),
 };
