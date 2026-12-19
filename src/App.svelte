@@ -344,46 +344,64 @@
     }
   };
 
-  async function startSleepTimer() {
+  function startSleepTimer() {
+    if (sleepTimer !== null) return;
+    // Interval must be registered synchronously, otherwise repeated changes of sleepTime
+    // while sounds are loading would start several intervals and only last one is cleared.
     const ac = createAudioContext();
-    const soundSleep = await loadAudioFile("static/will_sleep_soon.mp3", ac);
-    const soundExtended = await loadAudioFile("static/extended.mp3", ac);
+    let soundSleep: AudioBuffer | null = null;
+    let soundExtended: AudioBuffer | null = null;
+    loadAudioFile("static/will_sleep_soon.mp3", ac)
+      .then((s) => (soundSleep = s))
+      .catch((e) => console.error("Cannot load sleep sound", e));
+    loadAudioFile("static/extended.mp3", ac)
+      .then((s) => (soundExtended = s))
+      .catch((e) => console.error("Cannot load extended sound", e));
 
     sleepTimer = window.setInterval(() => {
       const nextTime = $sleepTime - 1;
 
+      if (nextTime <= 0) {
+        try {
+          player?.pause();
+        } finally {
+          stopSleepTimer();
+        }
+        return;
+      }
+
       if (nextTime === 1) {
-        playBuffer(soundSleep, ac);
+        if (soundSleep) playBuffer(soundSleep, ac);
+        clearShakeDetector();
         shakeDetector = new ShakeDetector((how) => {
           $sleepTime += $config.sleepTimerExtend;
-          playBuffer(soundExtended, ac);
+          if (soundExtended) playBuffer(soundExtended, ac);
           clearShakeDetector();
         });
-      } else if (nextTime === 0) {
-        player?.pause();
       }
       $sleepTime = nextTime;
     }, 60000);
   }
 
   sleepTime.subscribe((time) => {
-    if (time == 0) {
+    if (time <= 0) {
       stopSleepTimer();
+      return;
     }
     if (time > 1 && shakeDetector != null) {
       clearShakeDetector();
     }
 
-    if (sleepTimer === null && time > 0) {
+    if (sleepTimer === null) {
       startSleepTimer();
     }
   });
 
   function stopSleepTimer() {
-    window.clearInterval(sleepTimer);
-    clearShakeDetector();
-    $sleepTime = 0;
+    if (sleepTimer !== null) window.clearInterval(sleepTimer);
     sleepTimer = null;
+    clearShakeDetector();
+    if ($sleepTime !== 0) $sleepTime = 0;
   }
 
   let showComponent: "browser" | "config" | "recent" = "browser";
